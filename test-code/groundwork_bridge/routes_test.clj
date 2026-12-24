@@ -179,3 +179,26 @@
       (let [response (get-file header)]
         (is (nil? (get-in response [:headers "content-encoding"])) (pr-str header))
         (is (= "hashed" (slurp (:body response))) (pr-str header))))))
+
+(deftest the-smallest-copy-the-browser-takes-goes-out
+  (let [folder  (str (java.nio.file.Files/createTempDirectory "bridge-copies" (make-array java.nio.file.attribute.FileAttribute 0)))
+        write   (fn [file-name text] (spit (java.io.File. ^String folder ^String file-name) text))
+        _       (do (write "main.3F9A0C1D.js" "the file itself")
+                    (write "main.3F9A0C1D.js.gz" "gzipped bytes")
+                    (write "main.3F9A0C1D.js.br" "brotli bytes")
+                    (write "plain.css" "no copies"))
+        handler (routes/make-ring-handler-from-routes
+                 [] {:files {:folder folder :hashed-name-min-hex-digits 8 :hashed-file-cache-seconds 60} :not-found nil})
+        answer  (fn [uri header]
+                  (let [{:keys [headers body]} (handler {:request-method :get :uri uri
+                                                         :headers (if header {"accept-encoding" header} {})})]
+                    [(get headers "content-encoding") (get headers "vary") (slurp body)]))]
+    (doseq [[header coding text] [["gzip, deflate, br, zstd" "br" "brotli bytes"]
+                                  ["br" "br" "brotli bytes"]
+                                  ["*" "br" "brotli bytes"]
+                                  ["gzip" "gzip" "gzipped bytes"]
+                                  ["gzip, br;q=0" "gzip" "gzipped bytes"]
+                                  ["identity" nil "the file itself"]
+                                  [nil nil "the file itself"]]]
+      (is (= [coding "accept-encoding" text] (answer "/main.3F9A0C1D.js" header)) (str header)))
+    (is (= [nil nil "no copies"] (answer "/plain.css" "gzip, br")) "nothing to choose from")))

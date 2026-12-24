@@ -405,8 +405,25 @@
 (defn check-pages [pages]
   (check-data-for-shape "The pages" :groundwork-bridge/bad-pages pages-shape pages))
 
-(defn check-shapes-by-name [shapes-by-name]
-  (check-data-for-shape "The shapes" :groundwork-bridge/bad-shapes shapes-by-name-shape shapes-by-name))
+#?(:cljs
+   (defonce ^:private shapes-checked
+     ;; the shapes last checked, so a page's http sender and its lines, made
+     ;; from one map, check it once
+     (atom nil)))
+
+(defn check-shapes-by-name
+  "The shapes, checked against shapes-by-name-shape: in a development build
+   and the tests, once per map. A release browser doesn't check them: they
+   are the server's handlers', which the server checked, carried by the
+   build, and going through every one at each page's start took a slow
+   phone 0.7 s of its first 1.9
+   (decisions/2026-12-24-a-release-browser-trusts-the-shapes-its-build-carried.md)."
+  [shapes-by-name]
+  #?(:clj  (check-data-for-shape "The shapes" :groundwork-bridge/bad-shapes shapes-by-name-shape shapes-by-name)
+     :cljs (do (when (and ^boolean goog.DEBUG (not (identical? shapes-by-name @shapes-checked)))
+                 (check-data-for-shape "The shapes" :groundwork-bridge/bad-shapes shapes-by-name-shape shapes-by-name)
+                 (reset! shapes-checked shapes-by-name))
+               shapes-by-name)))
 
 (defn check-http-sender-options [options]
   (check-data-for-shape "The options" :groundwork-bridge/bad-options http-sender-options-shape options))

@@ -42,6 +42,7 @@ All but the last thirteen were made while mailroom was three libraries inside Gr
 - [Every answered message is counted on the meter, whichever door it came through](2026-10-23-every-answered-message-is-counted-on-the-meter-whichever-door.md) (built on tidy-up, not released)
 - [The steps and the answer's shape are groundwork-steps's, and the browser's routing is groundwork-screens's](2026-10-24-the-steps-and-the-answers-shape-are-groundwork-steps-and-the-browsers-routing-is-groundwork-screens.md) (groundwork v4.0.0)
 - [An http sender checks its shapes once, when it is made](2026-11-20-an-http-sender-checks-its-shapes-once-when-made.md)
+- [A release browser trusts the shapes its build carried](2026-12-24-a-release-browser-trusts-the-shapes-its-build-carried.md)
 
 ## Replaced
 

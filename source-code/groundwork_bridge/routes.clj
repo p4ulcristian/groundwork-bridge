@@ -48,6 +48,16 @@
                   [(str/lower-case coding) (if quality (parse-double quality) 1.0)])))
         (str/split (or header "") #",")))
 
+(defn- does-request-take?
+  "Whether the request's Accept-Encoding takes a coding, by any of its
+   `names`: listed with a quality above 0, else * listed with one; the
+   first listing of each counts."
+  [request names]
+  (let [codings  (read-accepted-codings (get-in request [:headers "accept-encoding"]))
+        first-of (fn [names] (some (fn [[coding quality]] (when (contains? names coding) quality)) codings))
+        quality  (or (first-of names) (first-of #{"*"}))]
+    (boolean (and quality (pos? quality)))))
+
 (defn does-request-take-gzip?
   "Whether the request's Accept-Encoding takes gzip: gzip (or x-gzip, the
    same, RFC 9110 8.4.1.3) listed with a quality above 0, else * listed
@@ -55,25 +65,34 @@
    unlisted, is no; a request without Accept-Encoding gets the file as it
    is."
   [request]
-  (let [codings  (read-accepted-codings (get-in request [:headers "accept-encoding"]))
-        first-of (fn [names] (some (fn [[coding quality]] (when (contains? names coding) quality)) codings))
-        quality  (or (first-of #{"gzip" "x-gzip"}) (first-of #{"*"}))]
-    (boolean (and quality (pos? quality)))))
+  (does-request-take? request #{"gzip" "x-gzip"}))
 
-(defn- send-gzipped-copy-when-there
-  "A built file with file.gz beside it goes out gzipped to a browser that
-   takes gzip: the same file, a tenth of the bytes."
+(def ^:private compressed-copies
+  "The copies a file may have beside it, the smallest first: Brotli
+   (RFC 7932, \"br\"), which an app's build may write, then gzip, which
+   groundwork-browser-build's release writes."
+  [{:coding "br" :names #{"br"} :extension ".br"}
+   {:coding "gzip" :names #{"gzip" "x-gzip"} :extension ".gz"}])
+
+(defn- send-compressed-copy-when-there
+  "A built file with a compressed copy beside it (file.br, file.gz) goes out
+   as the first copy the browser takes: the same file, a tenth of the
+   bytes. Which one, or the file itself, depends on the request's
+   accept-encoding, and every answer for a file with a copy says so
+   (vary)."
   [file-handler files-folder]
   (fn [request]
-    (let [gzipped (when (does-request-take-gzip? request)
-                    (java.io.File. (str files-folder (:uri request) ".gz")))]
-      (if-let [response (and gzipped (.isFile gzipped) (file-handler request))]
-        (-> response
-            (assoc :body gzipped)
-            (update :headers dissoc "Content-Length" "content-length")
-            (assoc-in [:headers "content-encoding"] "gzip")
-            (assoc-in [:headers "vary"] "accept-encoding"))
-        (file-handler request)))))
+    (let [copies (into [] (keep (fn [{:keys [extension] :as copy}]
+                                  (let [file (java.io.File. (str files-folder (:uri request) extension))]
+                                    (when (.isFile file) (assoc copy :file file)))))
+                       compressed-copies)
+          {:keys [file coding]} (some #(when (does-request-take? request (:names %)) %) copies)
+          response              (file-handler request)]
+      (cond-> response
+        (and response (seq copies)) (assoc-in [:headers "vary"] "accept-encoding")
+        (and response file)         (-> (assoc :body file)
+                                        (update :headers dissoc "Content-Length" "content-length")
+                                        (assoc-in [:headers "content-encoding"] coding))))))
 
 (defn- add-cache-header
   "A hashed file never changes, so it is kept :hashed-file-cache-seconds;
@@ -104,7 +123,7 @@
                                    :canonicalize-uris? false
                                    :index-redirect?    false
                                    :allow-symlinks?    false})
-      (send-gzipped-copy-when-there folder)
+      (send-compressed-copy-when-there folder)
       (add-cache-header files)
       (not-modified/wrap-not-modified)))
 
