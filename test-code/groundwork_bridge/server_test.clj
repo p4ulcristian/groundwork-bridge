@@ -10,8 +10,10 @@
    [groundwork-bridge.test-meter :refer [with-new-meter]]
    [groundwork-bridge.test-shaper :refer [shaper]])
   (:import
-   (java.net Socket URI)
-   (java.net.http HttpClient WebSocket$Listener)))
+   (java.net Socket StandardProtocolFamily URI UnixDomainSocketAddress)
+   (java.net.http HttpClient WebSocket$Listener)
+   (java.nio.channels Channels ServerSocketChannel SocketChannel)
+   (java.nio.file Files Path)))
 
 (def ^:private settings
   {:ip "127.0.0.1" :port 0 :proxy-protocol :disable
@@ -108,3 +110,58 @@
           (.join (.sendText socket (str "{\"x/y\":\"" (apply str (repeat 100 "a")) "\"}") true))
           (is (= 1009 (deref code 5000 nil)) "too big")
           (is (some? (deref closed 5000 nil)) "on-ws-close ran"))))))
+
+(defn- socket-path
+  "A short path for a unix socket (their names have a small limit)."
+  []
+  (str (Files/createTempDirectory "bridge" (make-array java.nio.file.attribute.FileAttribute 0)) "/s"))
+
+(defn- ask-at-path
+  "Writes text on a new connection to the unix socket; the answer's status
+   line and its last line."
+  [path text]
+  (with-open [channel (SocketChannel/open StandardProtocolFamily/UNIX)]
+    (.connect channel (UnixDomainSocketAddress/of ^String path))
+    (.write channel (java.nio.ByteBuffer/wrap (.getBytes ^String text)))
+    (let [lines (vec (line-seq (io/reader (Channels/newInputStream channel))))]
+      {:status (first lines) :last (peek lines)})))
+
+(deftest a-server-at-a-unix-socket
+  (let [path     (socket-path)
+        at-path  (-> settings (dissoc :ip :port) (assoc :unix-socket path))
+        there?   #(Files/exists (Path/of ^String path (make-array String 0)) (make-array java.nio.file.LinkOption 0))
+        say-thread (fn [_request] {:status 200 :headers {"content-type" "text/plain"} :body (str (.isVirtual (Thread/currentThread)))})]
+    (testing "a socket an earlier run left at the path is replaced"
+      (.close (doto (ServerSocketChannel/open StandardProtocolFamily/UNIX) (.bind (UnixDomainSocketAddress/of ^String path))))
+      (is (there?)))
+    (let [server (bridge/start-server! say-thread at-path {:log log})]
+      (try
+        (testing "the started server says its path, and no port"
+          (is (= path (:unix-socket server)))
+          (is (not (contains? server :port))))
+        (testing "a request on the socket is answered, on a virtual thread"
+          (let [answer (ask-at-path path (get-text nil))]
+            (is (str/includes? (:status answer) "200"))
+            (is (= "true" (:last answer)))))
+        (finally (bridge/stop-server! server))))
+    (is (not (there?)) "the stopped server removed its socket")
+    (testing "a file at the path is somebody's: it stays, and the server does not start"
+      (spit path "not a socket")
+      (is (= :groundwork-bridge/unix-socket-path-taken
+             (try (bridge/start-server! say-thread at-path {:log log}) nil
+                  (catch clojure.lang.ExceptionInfo e (:type (ex-data e))))))
+      (is (= "not a socket" (slurp path))))))
+
+(defn- bridge-threads
+  "Jetty's own threads alive now (the pool's name is bridge)."
+  []
+  (count (filter #(str/starts-with? (.getName ^Thread %) "bridge") (keys (Thread/getAllStackTraces)))))
+
+(deftest a-server-that-cannot-start-leaves-nothing-running
+  (with-server say-where-and-how settings
+    (fn [port]
+      (let [before (bridge-threads)]
+        (is (thrown? Exception (bridge/start-server! say-where-and-how (assoc settings :port port) {:log log}))
+            "its port is taken")
+        (is (= before (bridge-threads)) "the threads it had begun are gone")))))
+

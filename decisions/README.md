@@ -53,3 +53,4 @@ All but the last thirteen were made while mailroom was three libraries inside Gr
 - [An sse line tells its break, once, for an offline banner](2026-10-23-an-sse-line-tells-its-break.md) (built on tidy-up, not released)
 - [Accept-Encoding is read by its grammar; gzip;q=0 is no](2026-10-27-accept-encoding-is-read-by-its-grammar.md) (v0.7.13)
 - [Params that don't fit are answered `:groundwork-steps/invalid` in the browser, not thrown](2026-11-01-params-that-dont-fit-are-answered-invalid-in-the-browser-not-thrown.md) (v0.7.14)
+- [A server listens at a port, or at a path](2026-12-26-a-server-listens-at-a-port-or-at-a-path.md) (not released)

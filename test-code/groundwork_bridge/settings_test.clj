@@ -45,6 +45,13 @@
                    :ping-ms)))
   (testing "start-server! checks them too, before it starts"
     (is (= :groundwork-bridge/bad-settings (:type (find-problems #(bridge/start-server! identity (dissoc settings :ip) {:log log}))))))
+  (testing "where the server listens is one of two: an address and a port, or a path"
+    (let [at-path (-> settings (dissoc :ip :port) (assoc :unix-socket "/run/app/app.sock"))
+          errors  #(:errors (find-problems (fn [] (bridge/make-routes-for-messages {} % (with-new-meter options)))))]
+      (is (nil? (errors at-path)))
+      (is (= #{:ip :port} (set (keys (errors (dissoc settings :ip :port))))) "neither named")
+      (is (= #{:ip} (set (keys (errors (assoc at-path :ip "127.0.0.1"))))) "both named")
+      (is (= #{:unix-socket} (set (keys (errors (assoc at-path :unix-socket ""))))))))
   (testing "a pinged line outlives the idle timeout"
     (is (= {:idle-timeout-ms ["should have :idle-timeout-ms longer than :ping-every-ms, so a pinged line is never cut"]}
            (:errors (find-problems #(bridge/start-server! identity (assoc settings :idle-timeout-ms 25000) {:log log}))))))

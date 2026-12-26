@@ -135,7 +135,9 @@ fixed, and why: [the decision](decisions/2026-10-22-every-value-that-sets-behavi
 (def meter (metrics/make-meter {:jvm-metrics true :most-series-per-metric 5000} {:log log}))
 
 (def settings
-  {:ip "0.0.0.0" :port 8080
+  {:ip "0.0.0.0" :port 8080                            ; or, in their place, :unix-socket "/run/app/app.sock":
+                                                       ; a path only programs on this machine reach, the file's
+                                                       ; folder saying who
    :proxy-protocol :disable                            ; :enable behind a load balancer speaking PROXY
    :client-address-header "x-forwarded-for"            ; nil when no proxy is in front
    :server-header nil                                  ; the Server header, nil for none

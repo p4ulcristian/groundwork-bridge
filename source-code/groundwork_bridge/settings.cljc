@@ -32,9 +32,43 @@
   [:metric-buckets [:map {:closed true}
                     [:answer-seconds [:vector {:min 1} number?]]]])
 
+(def ^:private settings-besides-where-it-listens
+  "Every setting's entry but those that say where the server listens."
+  [[:proxy-protocol [:enum :disable :enable :optional]]
+   [:client-address-header [:maybe :string]]
+   [:server-header [:maybe :string]]
+   [:max-body-bytes [:int {:min 1}]]
+   [:max-request-head-bytes [:int {:min 1}]]
+   [:max-ws-message-bytes [:int {:min 1}]]
+   [:idle-timeout-ms [:int {:min 1}]]
+   [:threads [:and
+              [:map {:closed true}
+               [:min [:int {:min 1}]]
+               [:max [:int {:min 1}]]
+               [:idle-timeout-ms [:int {:min 1}]]]
+              [:fn {:error/message "should have :min at most :max"}
+               (fn [{:keys [min max]}] (or (not (int? min)) (not (int? max)) (<= min max)))]]]
+   [:addresses [:map {:closed true}
+                [:http :string]
+                [:sse :string]
+                [:ws :string]]]
+   [:ping-every-ms [:int {:min 1}]]
+   [:sse-reconnect-after-ms [:int {:min 1}]]
+   [:ws-reopen-after-ms [:int {:min 1}]]
+   [:stop-wait-ms [:int {:min 0}]]
+   [:stop-wait-after-cut-ms [:int {:min 0}]]
+   [:rate-limit-buckets-before-cleanup [:int {:min 1}]]
+   metric-buckets-entry])
+
 (def settings-shape
-  "The settings, every key required.
-   :ip, :port: where the server listens; port 0 picks a free one.
+  "The settings, every key required. Where the server listens is one of
+   two, and the settings name one:
+   :ip, :port: an address and a port; port 0 picks a free one.
+   :unix-socket: a path, for a server only programs on its own machine
+   reach: who may connect is the file's to say (its folder's owner, group
+   and mode), which no port can. A socket an earlier run left there is
+   replaced, anything else at the path is left and the server does not
+   start; the server removes its own when it stops.
    :proxy-protocol: :disable when browsers or an http proxy connect; :enable
    behind a load balancer that speaks the PROXY protocol (the asker's
    address then comes from it); :optional takes both.
@@ -75,34 +109,9 @@
    ascending (meter checks them): {:answer-seconds [0.005 … 10]}, the time
    to answer one named message. No default: what a handler takes is the
    app's to say."
-  [:map {:closed true}
-   [:ip :string]
-   [:port :int]
-   [:proxy-protocol [:enum :disable :enable :optional]]
-   [:client-address-header [:maybe :string]]
-   [:server-header [:maybe :string]]
-   [:max-body-bytes [:int {:min 1}]]
-   [:max-request-head-bytes [:int {:min 1}]]
-   [:max-ws-message-bytes [:int {:min 1}]]
-   [:idle-timeout-ms [:int {:min 1}]]
-   [:threads [:and
-              [:map {:closed true}
-               [:min [:int {:min 1}]]
-               [:max [:int {:min 1}]]
-               [:idle-timeout-ms [:int {:min 1}]]]
-              [:fn {:error/message "should have :min at most :max"}
-               (fn [{:keys [min max]}] (or (not (int? min)) (not (int? max)) (<= min max)))]]]
-   [:addresses [:map {:closed true}
-                [:http :string]
-                [:sse :string]
-                [:ws :string]]]
-   [:ping-every-ms [:int {:min 1}]]
-   [:sse-reconnect-after-ms [:int {:min 1}]]
-   [:ws-reopen-after-ms [:int {:min 1}]]
-   [:stop-wait-ms [:int {:min 0}]]
-   [:stop-wait-after-cut-ms [:int {:min 0}]]
-   [:rate-limit-buckets-before-cleanup [:int {:min 1}]]
-   metric-buckets-entry])
+  [:multi {:dispatch (fn [settings] (if (and (map? settings) (contains? settings :unix-socket)) :unix-socket :ip-and-port))}
+   [:ip-and-port (into [:map {:closed true} [:ip :string] [:port :int]] settings-besides-where-it-listens)]
+   [:unix-socket (into [:map {:closed true} [:unix-socket [:string {:min 1}]]] settings-besides-where-it-listens)]])
 
 (defn- pings-before-idle-timeout? [{:keys [idle-timeout-ms ping-every-ms]}]
   (or (not (int? idle-timeout-ms)) (not (int? ping-every-ms)) (> idle-timeout-ms ping-every-ms)))

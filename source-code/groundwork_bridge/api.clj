@@ -210,10 +210,11 @@
 (defn start-server!
   "Starts Jetty 12 (through rj9a, without the servlet layer) serving one
    Ring handler, every request on its own virtual thread, at the settings'
-   :ip and :port (0 picks a free one). Options, every key required:
-   {:log log}, the app's log, which a failure no step caught is written
-   to. The settings and options are checked first. Returns the running
-   server: {:port the-port …}."
+   :ip and :port (0 picks a free one), or at their :unix-socket, a path.
+   Options, every key required: {:log log}, the app's log, which a failure
+   no step caught is written to. The settings and options are checked
+   first. Returns the running server: {:port the-port …}, or
+   {:unix-socket the-path …}."
   [ring-handler settings options]
   (server/start-server! ring-handler (settings/check-settings settings) (settings/check-server-options options)))
 
