@@ -417,10 +417,12 @@
    are the server's handlers', which the server checked, carried by the
    build, and going through every one at each page's start took a slow
    phone 0.7 s of its first 1.9
-   (decisions/2026-12-24-a-release-browser-trusts-the-shapes-its-build-carried.md)."
+   (decisions/2026-12-24-a-release-browser-trusts-the-shapes-its-build-carried.md).
+   Shapes that aren't a map but answer get and contains? (made as they are
+   asked for) can't be gone through: they are taken as they are."
   [shapes-by-name]
   #?(:clj  (check-data-for-shape "The shapes" :groundwork-bridge/bad-shapes shapes-by-name-shape shapes-by-name)
-     :cljs (do (when (and ^boolean goog.DEBUG (not (identical? shapes-by-name @shapes-checked)))
+     :cljs (do (when (and ^boolean goog.DEBUG (map? shapes-by-name) (not (identical? shapes-by-name @shapes-checked)))
                  (check-data-for-shape "The shapes" :groundwork-bridge/bad-shapes shapes-by-name-shape shapes-by-name)
                  (reset! shapes-checked shapes-by-name))
                shapes-by-name)))
