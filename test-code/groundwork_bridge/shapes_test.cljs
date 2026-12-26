@@ -8,6 +8,7 @@
    [groundwork-bridge.messages :as messages]
    [groundwork-bridge.shapes :as shapes]
    [groundwork-bridge.test-shaper :refer [shaper]]
+   [groundwork-shaped-json.api :as shaped-json]
    [groundwork-shaped-json.time]
    [groundwork-steps.api :as steps]))
 
@@ -71,6 +72,29 @@
     (let [answer (shapes/turn-answer-into-shaped-data shaper shapes-by-name {:nobody/home {:a 1} :groundwork-steps/notes {:x 1}})]
       (is (= {:groundwork-steps/refused :groundwork-steps/unfit :groundwork-steps/data {:errors ["No shapes named :nobody/home"]}} (:nobody/home answer)))
       (is (= {:x 1} (:groundwork-steps/notes answer))))))
+
+(deftest an-answers-text-is-read-as-its-data-is
+  ;; http reads the text straight into the shapes; the same answer either way
+  (doseq [answer [{:shops/total {:shop/id shop-id :total "120.50"}}
+                  {:shops/total {:shop/id "seven" :total "1"}}
+                  {:shops/total {:shop/id shop-id :total "1" :extra true}}
+                  {:shops/total nil}
+                  {:shops/total []}
+                  {:shops/total {:groundwork-steps/refused "shop/gone" :groundwork-steps/data nil :groundwork-steps/request-id "r-2"}}
+                  {:shops/total {:groundwork-steps/refused "groundwork-steps/invalid"
+                                 :groundwork-steps/data {:errors {:shop/id ["should be an id"]}}
+                                 :groundwork-steps/request-id "r-3"}}
+                  {:shops/total {:groundwork-steps/refused "shop/burned" :groundwork-steps/data nil :groundwork-steps/request-id "r-4"}}
+                  {:greetings/hello {:name "Anna" :tags ["a" nil {:b 1}]}}
+                  {:nobody/home {:a 1} :shops/total {:shop/id shop-id :total "1"} :groundwork-steps/notes {:x [1 2]}}
+                  {}]
+          :let [text (shaped-json/turn-data-into-json-text shaper answer)]]
+    (is (= (shapes/turn-answer-into-shaped-data shaper shapes-by-name (shaped-json/turn-json-text-into-data shaper text))
+           (shapes/turn-answer-text-into-shaped-data shaper shapes-by-name text))
+        text))
+  (testing "what isn't a JSON object is no answer"
+    (doseq [text ["" "<html>" "null" "[]" "1" "\"x\""]]
+      (is (nil? (shapes/turn-answer-text-into-shaped-data shaper shapes-by-name text)) text))))
 
 (deftest a-named-message-finds-its-handler
   (let [heard (atom [])]

@@ -28,12 +28,9 @@
    JSON object; else :groundwork-steps/no-answer under each name, with the status (a
    proxy's 502, a 413, a page that isn't JSON)."
   [shaper shapes-by-name message status text]
-  (let [data (when (= 200 status)
-               (try (shaped-json/turn-json-text-into-data shaper text)
-                    (catch :default _ nil)))]
-    (if (map? data)
-      (shapes/turn-answer-into-shaped-data shaper shapes-by-name data)
-      (shapes/make-no-answer message status))))
+  (or (when (= 200 status)
+        (shapes/turn-answer-text-into-shaped-data shaper shapes-by-name text))
+      (shapes/make-no-answer message status)))
 
 (defn- post-message!
   "POSTs the JSON data of a message; a promise of its answer, shaped, or

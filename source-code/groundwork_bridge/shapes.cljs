@@ -102,6 +102,27 @@
           (cond-> (steps/make-refusal reason (:data turned))
             request-id (assoc :groundwork-steps/request-id request-id)))))))
 
+(defn- turn-one-answer
+  "One name's answer as shaped data. data: the answer as data, read only
+   when a part of it is needed so; turn: its shape's way in, {:shaped-data}
+   or {:errors}."
+  [shaper shapes message-name refusal? make-data turn]
+  (cond
+    (= :groundwork-steps/notes message-name)
+    (make-data)
+
+    (not (contains? shapes message-name))
+    (make-unfit [(str "No shapes named " message-name)] nil)
+
+    refusal?
+    (turn-refusal-into-shaped-data shaper (get-in shapes [message-name :refusals]) (make-data))
+
+    :else
+    (if-let [shape (get-in shapes [message-name :answer-shape])]
+      (let [{:keys [shaped-data errors]} (turn shape)]
+        (if errors (make-unfit errors nil) shaped-data))
+      (make-data))))
+
 (defn turn-answer-into-shaped-data
   "Each name's answer as shaped data, by its :answer-shape. A refusal
    (:groundwork-steps/refused) is shaped by its reason's shape instead: the server
@@ -110,21 +131,29 @@
    :groundwork-steps/notes (groundwork-steps's, beside the answers) passes as it is."
   [shaper shapes answer]
   (turn-each-name answer (fn [message-name data]
-                           (cond
-                             (= :groundwork-steps/notes message-name)
-                             data
+                           (turn-one-answer shaper shapes message-name (steps/is-error-answer? data) (constantly data)
+                                            #(shaped-json/turn-json-data-into-shaped-data-or-errors shaper % data)))))
 
-                             (not (contains? shapes message-name))
-                             (make-unfit [(str "No shapes named " message-name)] nil)
-
-                             (steps/is-error-answer? data)
-                             (turn-refusal-into-shaped-data shaper (get-in shapes [message-name :refusals]) data)
-
-                             :else
-                             (if-let [shape (get-in shapes [message-name :answer-shape])]
-                               (let [{:keys [shaped-data errors]} (shaped-json/turn-json-data-into-shaped-data-or-errors shaper shape data)]
-                                 (if errors (make-unfit errors nil) shaped-data))
-                               data)))))
+(defn turn-answer-text-into-shaped-data
+  "turn-answer-into-shaped-data of an answer's JSON text, each name's answer
+   read straight into its shape, without making data of it first: a catalog
+   is megabytes. nil when the text isn't a JSON object."
+  [shaper shapes text]
+  (let [parsed (try (shaped-json/parse-json-text text)
+                    (catch :default _ nil))]
+    (when (and (some? parsed) (= "object" (goog/typeOf parsed)))
+      (into {}
+            (map (fn [name-text]
+                   (let [part         (unchecked-get parsed name-text)
+                         message-name (keyword name-text)
+                         make-data    #(shaped-json/turn-parsed-json-into-data shaper part)
+                         ;; only an object with this key is one; the rest needn't be made into data to ask
+                         refusal?     (and (= "object" (goog/typeOf part))
+                                           (js/Object.prototype.hasOwnProperty.call part "groundwork-steps/refused")
+                                           (steps/is-error-answer? (make-data)))]
+                     [message-name (turn-one-answer shaper shapes message-name refusal? make-data
+                                                    #(shaped-json/turn-parsed-json-into-shaped-data-or-errors shaper % part))])))
+            (js/Object.keys parsed)))))
 
 (defn make-no-answer
   "The answer to a message that got none, the browser's own refusal under
