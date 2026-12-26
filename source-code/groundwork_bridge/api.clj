@@ -100,6 +100,7 @@
    lines): bridge's own for sse, Jetty's websocket session for ws."
   (:require
    [groundwork-logs.api :as logs]
+   [groundwork-bridge.body :as body]
    [groundwork-bridge.http :as http]
    [groundwork-bridge.limits :as limits]
    [groundwork-bridge.messages :as messages]
@@ -217,6 +218,19 @@
    {:unix-socket the-path …}."
   [ring-handler settings options]
   (server/start-server! ring-handler (settings/check-settings settings) (settings/check-server-options options)))
+
+(defn limit-request-body
+  "The request, its body readable up to max-body-bytes instead of the
+   settings' :max-body-bytes: for the one route that takes a file, where
+   every other takes a few names. Reading past the limit, or at all when
+   the request's Content-Length is already over it, throws Jetty's 413,
+   which the server answers; let it pass. A request without a body comes
+   back as it is.
+
+     (fn [request tools]
+       (save-upload! (bridge/limit-request-body request (* 2 1024 1024 1024))))"
+  [request max-body-bytes]
+  (body/limit-request-body request max-body-bytes))
 
 (defn stop-server!
   "Closes the open sse lines (each browser reopens its own), stops taking

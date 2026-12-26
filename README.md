@@ -102,6 +102,7 @@ the app's own route, the REPL's, a test's on a meter of its own
 | server | `make-message-limiter` | a limiter for `answer-message`: each handler's `:rate-limit` counted per asker, by the caller's `:find-rate-limit-key`, in buckets of its own, not the server's ([why](decisions/2026-10-23-a-message-answered-off-the-servers-addresses-is-limited-by-the-callers-limiter.md)) |
 | server | `find-client-address` | the asker's address, behind a proxy too |
 | server | `make-rate-limited-ring-handler` | a plain route (not a message) behind its own limiter, the same buckets, `429` over it ([why](decisions/2026-10-23-a-plain-route-is-rate-limited-by-the-same-buckets.md)) |
+| server | `limit-request-body` | a request with its body readable up to a limit of the route's own, where every other route takes the settings' `:max-body-bytes`; past it, `413` ([why](decisions/2026-12-26-a-route-says-how-large-a-body-it-takes.md)) |
 | browser | `send-message!` | http: a promise of the answer, shaped, by the options' `:shaper`, with the options' `:headers` beside bridge's own (`{}` for none), and `:keep-alive?`, true for a request that finishes after the page closes (fetch's keepalive); it never fails for want of an answer: no response, or one that isn't the server's JSON, is `:groundwork-steps/no-answer {:http-status n}` under each name; nor throws for params that don't fit their `:params-shape`: that name isn't sent, it is answered `:groundwork-steps/invalid {:errors …}` (no request id) and reported with the browser's `reportError` (the console, and the page's error listeners), the names that fit sent |
 | browser | `make-http-sender` | http: a sender made once, `(send! message {:headers {} :keep-alive? false})`; the shapes and its options (`:shaper`) are checked here, once, where `send-message!` checks them on every call; each send checks only its request options and its params, and answers, refuses and reports as `send-message!` does |
 | browser | `open-sse-line!` `close-sse-line!` `open-ws-line!` `send-message-on-ws-line!` `close-ws-line!` | sse and ws lines, reopened after a break until closed (sse: after `:reconnect-after-ms`, given, also when the server answered with an HTTP error; ws: after `:reopen-after-ms`, given); an sse line says when it opens (`:on-open`, `again?` after a break) and when it breaks (`:on-break`, once per break), the line's status for an offline banner |
@@ -141,7 +142,8 @@ fixed, and why: [the decision](decisions/2026-10-22-every-value-that-sets-behavi
    :proxy-protocol :disable                            ; :enable behind a load balancer speaking PROXY
    :client-address-header "x-forwarded-for"            ; nil when no proxy is in front
    :server-header nil                                  ; the Server header, nil for none
-   :max-body-bytes 8388608                             ; a bigger request body is refused, 413
+   :max-body-bytes 8388608                             ; a bigger request body is refused, 413; a route that
+                                                       ; takes more says so itself (limit-request-body)
    :max-request-head-bytes 8192                        ; a bigger request line and headers, 431 (a longer address, 414)
    :max-ws-message-bytes 4194304                       ; the largest message a browser sends on ws
    :idle-timeout-ms 60000                              ; a connection silent this long is closed; longer than :ping-every-ms

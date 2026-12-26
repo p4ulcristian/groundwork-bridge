@@ -90,6 +90,36 @@
       (is (str/includes? (:status (ask port (str "GET /" (apply str (repeat 2000 "a")) " HTTP/1.1\r\nHost: localhost\r\n\r\n"))) "414"))
       (is (str/includes? (:status (ask port (get-text port "x-short: a"))) "200") "within it, answered"))))
 
+(defn- count-body
+  "Answers how many bytes the request's body held; the path /large takes
+   up to 64, every other the settings' limit."
+  [request]
+  (let [request (if (= "/large" (:uri request)) (bridge/limit-request-body request 64) request)]
+    {:status 200 :headers {"content-type" "text/plain"} :body (str (count (slurp (:body request))))}))
+
+(defn- post-text [path body]
+  (str "POST " path " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Length: " (count body) "\r\n\r\n" body))
+
+(defn- post-chunked [path body]
+  (str "POST " path " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n"
+       (Integer/toHexString (count body)) "\r\n" body "\r\n0\r\n\r\n"))
+
+(deftest a-body-is-read-up-to-the-setting-or-to-what-its-route-takes
+  (with-server count-body (assoc settings :max-body-bytes 16)
+    (fn [port]
+      (let [of (fn [byte-count] (apply str (repeat byte-count "a")))]
+        (testing "the settings' limit, for a route that says nothing"
+          (is (= "16" (:last (ask port (post-text "/" (of 16))))))
+          (is (str/includes? (:status (ask port (post-text "/" (of 17)))) "413"))
+          (is (str/includes? (:status (ask port (post-chunked "/" (of 17)))) "413") "with no Content-Length, at the byte past it"))
+        (testing "a route that takes more reads more, up to its own"
+          (is (= "64" (:last (ask port (post-text "/large" (of 64))))))
+          (is (= "64" (:last (ask port (post-chunked "/large" (of 64))))))
+          (is (str/includes? (:status (ask port (post-text "/large" (of 65)))) "413"))
+          (is (str/includes? (:status (ask port (post-chunked "/large" (of 65)))) "413")))
+        (testing "a request without a body is as it was"
+          (is (= "0" (:last (ask port "POST / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")))))))))
+
 (deftest a-ws-message-over-the-setting-closes-the-line
   (let [opened  (promise)
         closed  (promise)

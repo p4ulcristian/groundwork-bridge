@@ -3,10 +3,11 @@
    layer), serving one Ring handler, every request on its own virtual
    thread. Jetty's own platform threads (accepting, selecting) are a pool
    by the settings' :threads. In front of the app's handler, in order:
-   Jetty's GracefulHandler (a stop lets running requests finish), its
-   SizeLimitHandler (a body over :max-body-bytes is refused, 413), and the
-   settings' Server header when there is one."
+   Jetty's GracefulHandler (a stop lets running requests finish) and the
+   settings' Server header when there is one. Every request's body is read
+   up to :max-body-bytes (groundwork-bridge.body): past it, 413."
   (:require
+   [groundwork-bridge.body :as body]
    [groundwork-bridge.sse :as sse]
    [ring.adapter.jetty9 :as jetty])
   (:import
@@ -18,7 +19,7 @@
    (org.eclipse.jetty.io EndPoint)
    (org.eclipse.jetty.server Connector ConnectionFactory Handler Handler$Wrapper HttpConfiguration
                              HttpConnectionFactory ProxyConnectionFactory Request Response Server ServerConnector)
-   (org.eclipse.jetty.server.handler GracefulHandler SizeLimitHandler)
+   (org.eclipse.jetty.server.handler GracefulHandler)
    (org.eclipse.jetty.unixdomain.server UnixDomainServerConnector)
    (org.eclipse.jetty.util Callback VirtualThreads)
    (org.eclipse.jetty.util.thread QueuedThreadPool)))
@@ -113,11 +114,10 @@
           (Thread/startVirtualThread ^Runnable handle!))
         true))))
 
-(defn- wrap-jetty-handler [{:keys [max-body-bytes server-header]}]
+(defn- wrap-jetty-handler [{:keys [server-header]}]
   (fn [^Handler ring-handler]
     (doto (GracefulHandler.)
-      (.setHandler (doto (SizeLimitHandler. (long max-body-bytes) -1)
-                     (.setHandler ^Handler (handle-on-a-virtual-thread ring-handler server-header)))))))
+      (.setHandler ^Handler (handle-on-a-virtual-thread ring-handler server-header)))))
 
 (defn- make-thread-pool
   "Jetty's own threads, a pool by :threads; every request's work runs on a
@@ -130,16 +130,18 @@
 
 (defn- answer-in-tracked-thread
   "The app's handler, its thread kept among the running ones while it runs
-   (a stop cuts those left), each request knowing the server's sse lines.
-   A failure no step caught is written to the log, :groundwork-bridge/server-error, and
-   answered 500; Jetty's own (a body over the limit) goes back to Jetty,
-   which answers it."
-  [ring-handler ^ConcurrentHashMap running lines log]
+   (a stop cuts those left), each request knowing the server's sse lines,
+   its body read up to max-body-bytes (a handler may set its own:
+   groundwork-bridge.body). A failure no step caught is written to the
+   log, :groundwork-bridge/server-error, and answered 500; Jetty's own (a
+   body over the limit) goes back to Jetty, which answers it."
+  [ring-handler ^ConcurrentHashMap running lines log max-body-bytes]
   (fn [request]
     (let [thread (Thread/currentThread)]
       (.put running thread true)
       (try
-        (ring-handler (assoc request :groundwork-bridge/sse-lines lines))
+        (ring-handler (-> (assoc request :groundwork-bridge/sse-lines lines)
+                          (body/limit-request-body max-body-bytes)))
         (catch Throwable e
           ;; HttpException is an interface: Jetty's runtime ones carry it
           (when (instance? HttpException e)
@@ -180,13 +182,13 @@
    to the options' :log. Returns {:port the-port …}, or {:unix-socket
    the-path …} for a server at a path. A server that cannot start throws,
    and leaves nothing running."
-  [ring-handler {:keys [stop-wait-ms stop-wait-after-cut-ms] :as settings} {:keys [log]}]
+  [ring-handler {:keys [stop-wait-ms stop-wait-after-cut-ms max-body-bytes] :as settings} {:keys [log]}]
   (let [running (ConcurrentHashMap.)
         lines   (sse/make-sse-lines)
         ;; rj9a's own connector is replaced by bridge's (the PROXY protocol first, when it
         ;; is on); the app stops the server, not a JVM shutdown hook
         server  (run-jetty-or-leave-nothing!
-                 (answer-in-tracked-thread ring-handler running lines log)
+                 (answer-in-tracked-thread ring-handler running lines log max-body-bytes)
                  (rj9a-options settings)
                  (fn [^Server server]
                    (.setStopAtShutdown server false)

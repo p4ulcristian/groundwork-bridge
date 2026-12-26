@@ -23,7 +23,7 @@ The settings, old to new:
 | `:proxy-protocol` `:disable` `:enable` `:optional` | the same values, through `ProxyConnectionFactory` |
 | `:client-address-header` | the same (bridge's own) |
 | `:server-header` | the same; Jetty's version is never sent |
-| `:max-body-bytes` | the same, through `SizeLimitHandler`, 413 |
+| `:max-body-bytes` | the same, through `SizeLimitHandler`, 413 (since 2026-12-26 by bridge's own counting stream, so a route can take more: [a route says how large a body it takes](2026-12-26-a-route-says-how-large-a-body-it-takes.md)) |
 | `:max-header-line-bytes`, the longest request or header line, 414 | `:max-request-head-bytes`, the request line and every header together (Jetty's `requestHeaderSize`), 431; an address too long for it, 414 |
 | `:max-ws-message-bytes` | the same: Jetty's largest text message, binary message and frame |
 | (none: http-kit closed no silent connection) | `:idle-timeout-ms`, required: a connection, an sse or ws line included, that passes nothing this long is closed (the connector's and the websocket container's idle timeout); checked to be longer than `:ping-every-ms`, so a pinged line is never cut |

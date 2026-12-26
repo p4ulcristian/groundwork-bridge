@@ -9,6 +9,7 @@
   (is (= '#{settings-shape
            find-client-address
            make-rate-limited-ring-handler
+           limit-request-body
            make-routes-for-messages
            start-server!
            stop-server!
