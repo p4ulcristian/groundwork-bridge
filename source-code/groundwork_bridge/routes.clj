@@ -10,8 +10,7 @@
   (:require
    [clojure.string :as str]
    [groundwork-bridge.settings :as settings]
-   [reitit.ring :as reitit]
-   [ring.middleware.not-modified :as not-modified]))
+   [reitit.ring :as reitit]))
 
 (defn make-server-routes-for-pages
   "A GET route for each page, answered by page-handler (the page's HTML and
@@ -109,14 +108,30 @@
                   (cond-> (if (re-find hashed-name (:uri request)) kept "no-cache")
                     (get-in response [:headers "content-encoding"]) (str ", no-transform")))))))
 
+(defn- answer-not-modified
+  "304 with no body for a browser (or a proxy) whose copy is the file as it
+   is: its If-Modified-Since is the file's Last-Modified, the very same
+   text. Not \"no newer than\", as Ring's wrap-not-modified asks: an image
+   built the same way twice stamps its files with a date that says nothing
+   of time (Iron Rainbow's is made from the content), so a changed file may
+   well be \"older\", and Cloudflare then kept the old one for good."
+  [file-handler]
+  (fn [request]
+    (let [response (file-handler request)
+          modified (get-in response [:headers "Last-Modified"])]
+      (if (and modified (= 200 (:status response)) (#{:get :head} (:request-method request))
+               (= modified (get-in request [:headers "if-modified-since"])))
+        (-> (assoc response :status 304 :body nil)
+            (update :headers dissoc "Content-Length" "content-length"))
+        response))))
+
 (defn- make-file-handler
   "Files from the folder, by their exact names: a folder's address is never
    answered with a file in it nor redirected (a page is answered by name,
    by the page handler), and no link leads out of the folder. Nil when the
    folder has no such file, so the default handler answers. A browser that
-   asks whether a file it has changed (If-Modified-Since, against the
-   file's Last-Modified) is answered 304 with no body when it hasn't, by
-   Ring's wrap-not-modified: a no-cache file is asked again on every use,
+   asks whether a file it has changed is answered 304 with no body when it
+   hasn't (answer-not-modified): a no-cache file is asked again on every use,
    and sending the whole file each time made a page that fetches its code
    and then script-tags it download every file twice."
   [{:keys [folder] :as files}]
@@ -128,7 +143,7 @@
                                    :allow-symlinks?    false})
       (send-compressed-copy-when-there folder)
       (add-cache-header files)
-      (not-modified/wrap-not-modified)))
+      (answer-not-modified)))
 
 (defn- make-default-handler
   "Written out as reitit's own: no route and no file, not-found's answer

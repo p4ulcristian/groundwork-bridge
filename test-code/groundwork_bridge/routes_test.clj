@@ -124,7 +124,10 @@
       (is (nil? (:body again))))
     (testing "changed since: the whole file"
       (is (= 200 (:status older)))
-      (is (= "plain" (slurp (:body older)))))))
+      (is (= "plain" (slurp (:body older)))))
+    (testing "a copy with a later date is another file too: an image's dates say nothing of time"
+      (is (= 200 (:status (handler {:request-method :get :uri "/app.css"
+                                    :headers {"if-modified-since" "Fri, 01 Jan 2100 00:00:00 GMT"}})))))))
 
 (deftest the-files-options-are-written-out
   (is (= :groundwork-bridge/bad-options
