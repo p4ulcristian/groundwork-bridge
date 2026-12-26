@@ -17,7 +17,7 @@
   io.github.p4ulcristian/groundwork-steps       {:git/tag "v0.1.1" :git/sha "4a48036"}
   ;; groundwork-shaped-json: data that crosses an edge comes back as what it was; the app makes
   ;; the shaper and hands it in
-  io.github.p4ulcristian/groundwork-shaped-json       {:git/tag "v0.2.2" :git/sha "1c0fcf9"}
+  io.github.p4ulcristian/groundwork-shaped-json       {:git/tag "v0.2.3" :git/sha "bf24c63"}
   ;; groundwork-logs: the app makes its log and hands it in; each message gets one that
   ;; knows its request id (the server's side only)
   io.github.p4ulcristian/groundwork-logs    {:git/tag "v0.1.3" :git/sha "8d1846e"}
