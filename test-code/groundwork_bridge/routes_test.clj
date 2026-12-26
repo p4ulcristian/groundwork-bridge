@@ -78,7 +78,7 @@
 
 (defn- make-files-folder []
   (let [folder (.toFile (java.nio.file.Files/createTempDirectory "bridge-files" (make-array java.nio.file.attribute.FileAttribute 0)))]
-    (doseq [[path text] {"main.3F9A0C1D.js" "hashed" "main.3F9A.js" "short" "app.css" "plain" "docs/index.html" "index"}]
+    (doseq [[path text] {"main.3F9A0C1D.js" "hashed" "code.3F9A0C1D.js" "code" "code.3F9A0C1D.js.br" "packed" "Inter.3F9A0C1D.woff2" "font" "main.3F9A.js" "short" "app.css" "plain" "docs/index.html" "index"}]
       (let [file (java.io.File. folder ^String path)]
         (.mkdirs (.getParentFile file))
         (spit file text)))
@@ -93,6 +93,12 @@
         get-file #(handler {:request-method :get :uri % :headers {}})]
     (testing "a hashed name: kept as long as the option says"
       (is (= "public, max-age=600, immutable" (get-in (get-file "/main.3F9A0C1D.js") [:headers "cache-control"]))))
+    (testing "a font's extension has a digit"
+      (is (= "public, max-age=600, immutable" (get-in (get-file "/Inter.3F9A0C1D.woff2") [:headers "cache-control"]))))
+    (testing "sent as the copy the build compressed: no proxy packs it again"
+      (let [packed (handler {:request-method :get :uri "/code.3F9A0C1D.js" :headers {"accept-encoding" "gzip, br"}})]
+        (is (= "br" (get-in packed [:headers "content-encoding"])))
+        (is (= "public, max-age=600, immutable, no-transform" (get-in packed [:headers "cache-control"])))))
     (testing "fewer hex digits than the option: not hashed, asked again each time"
       (is (= "no-cache" (get-in (get-file "/main.3F9A.js") [:headers "cache-control"])))
       (is (= "no-cache" (get-in (get-file "/app.css") [:headers "cache-control"]))))

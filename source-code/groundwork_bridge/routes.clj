@@ -24,10 +24,10 @@
          [(:address page) {:name page-name :get {:handler page-handler}}])))
 
 (defn- make-hashed-name-pattern
-  "main.3F9A0C1D2E….js: a release build's file, whose name changes with its
-   content; at least min-hex-digits hex digits before the extension."
+  "main.3F9A0C1D2E….js, Inter.3F9A0C1D2E….woff2: a file whose name changes
+   with its content; at least min-hex-digits hex digits before the extension."
   [min-hex-digits]
-  (re-pattern (str "\\.[0-9A-Fa-f]{" min-hex-digits ",}\\.[a-z]+$")))
+  (re-pattern (str "\\.[0-9A-Fa-f]{" min-hex-digits ",}\\.[a-z][a-z0-9]*$")))
 
 ;; RFC 9110, 12.5.3: Accept-Encoding = #( codings [ weight ] ), codings a
 ;; content-coding token, "identity" or "*", weight = OWS ";" OWS "q=" qvalue,
@@ -97,14 +97,17 @@
 (defn- add-cache-header
   "A hashed file never changes, so it is kept :hashed-file-cache-seconds;
    any other file is asked again each time (its name stays when it
-   changes)."
+   changes). One sent as the copy the build compressed says no-transform:
+   Cloudflare otherwise unpacks it and packs it again, faster and weaker
+   (Iron Rainbow's 283 KB of Brotli reached Chrome as 408 KB of zstd)."
   [file-handler {:keys [hashed-name-min-hex-digits hashed-file-cache-seconds]}]
   (let [hashed-name (make-hashed-name-pattern hashed-name-min-hex-digits)
         kept        (str "public, max-age=" hashed-file-cache-seconds ", immutable")]
     (fn [request]
       (when-let [response (file-handler request)]
         (assoc-in response [:headers "cache-control"]
-                  (if (re-find hashed-name (:uri request)) kept "no-cache"))))))
+                  (cond-> (if (re-find hashed-name (:uri request)) kept "no-cache")
+                    (get-in response [:headers "content-encoding"]) (str ", no-transform")))))))
 
 (defn- make-file-handler
   "Files from the folder, by their exact names: a folder's address is never
